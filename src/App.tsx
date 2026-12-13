@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { DeckDetailPage } from './pages/DeckDetailPage';
 import { DecksPage } from './pages/DecksPage';
+import { StudyPage } from './pages/StudyPage';
 
 function PageStub({ title }: { title: string }) {
   return (
@@ -18,7 +19,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route path="/" element={<DecksPage />} />
         <Route path="/decks/:deckId" element={<DeckDetailPage />} />
-        <Route path="/study" element={<PageStub title="جلسه مطالعه" />} />
+        <Route path="/study" element={<StudyPage />} />
         <Route path="/cards" element={<PageStub title="همه کارت‌ها" />} />
         <Route path="/settings" element={<PageStub title="تنظیمات" />} />
         <Route
