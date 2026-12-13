@@ -188,10 +188,6 @@ a {
   box-shadow: var(--shadow-sm);
 }
 
-.panel + .panel {
-  margin-top: var(--space-4);
-}
-
 .stack {
   display: flex;
   flex-direction: column;
