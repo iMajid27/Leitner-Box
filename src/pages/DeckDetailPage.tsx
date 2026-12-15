@@ -106,6 +106,13 @@ export function DeckDetailPage() {
     return parseClozeTemplate(clozeTemplate);
   }, [clozeTemplate]);
 
+  const editClozePreview = useMemo(() => {
+    if (!editingClozeGroupId || editClozeTemplate.trim().length === 0) {
+      return null;
+    }
+    return parseClozeTemplate(editClozeTemplate);
+  }, [editingClozeGroupId, editClozeTemplate]);
+
   if (!deck) {
     return (
       <div className="empty-state">
@@ -478,6 +485,33 @@ export function DeckDetailPage() {
               }}
               autoFocus
             />
+            {editClozePreview && (
+              editClozePreview.ok ? (
+                <div className="alert alert-info">
+                  <div style={{ width: '100%' }}>
+                    <strong>
+                      پیش‌نمایش ({editClozePreview.blanks.length} کارت در این گروه):
+                    </strong>
+                    <ul className="alert-list">
+                      {editClozePreview.blanks.map((blank, index) => (
+                        <li key={blank.blankKey}>
+                          {buildClozeQuestion(
+                            editClozePreview.template,
+                            editClozePreview.blanks,
+                            index
+                          )}{' '}
+                          → <strong>{blank.text}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              ) : (
+                <div className="alert alert-warning" role="status">
+                  <span>{editClozePreview.error}</span>
+                </div>
+              )
+            )}
             {editClozeError && (
               <div className="alert alert-error" role="alert">
                 <span>{editClozeError}</span>
@@ -519,8 +553,9 @@ export function DeckDetailPage() {
           deckCards.map((card) => {
             const due = isCardDue(card, now);
             const isEditingBasic = editingCardId === card.id;
-            const groupSize = card.cloze
-              ? clozeGroupCounts.get(card.cloze.groupId) ?? 1
+            const clozeMeta = card.cloze;
+            const groupSize = clozeMeta
+              ? clozeGroupCounts.get(clozeMeta.groupId) ?? 1
               : 0;
 
             return (
@@ -542,7 +577,7 @@ export function DeckDetailPage() {
 
                   {!isEditingBasic && (
                     <div className="row" style={{ gap: 'var(--space-1)' }}>
-                      {card.cloze ? (
+                      {clozeMeta ? (
                         <>
                           <button
                             type="button"
@@ -558,7 +593,7 @@ export function DeckDetailPage() {
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: 'clozeGroup',
-                                  groupId: card.cloze!.groupId,
+                                  groupId: clozeMeta.groupId,
                                   count: groupSize,
                                 })
                               }
@@ -598,7 +633,12 @@ export function DeckDetailPage() {
                       <textarea
                         className="textarea"
                         value={editQuestion}
-                        onChange={(event) => setEditQuestion(event.target.value)}
+                        onChange={(event) => {
+                          setEditQuestion(event.target.value);
+                          if (editBasicError) {
+                            setEditBasicError(null);
+                          }
+                        }}
                       />
                     </div>
                     <div className="field">
@@ -606,7 +646,12 @@ export function DeckDetailPage() {
                       <textarea
                         className="textarea"
                         value={editAnswer}
-                        onChange={(event) => setEditAnswer(event.target.value)}
+                        onChange={(event) => {
+                          setEditAnswer(event.target.value);
+                          if (editBasicError) {
+                            setEditBasicError(null);
+                          }
+                        }}
                       />
                     </div>
                     {editBasicError && (

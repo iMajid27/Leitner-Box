@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useApp } from '../context/appContext';
 import { LEITNER_INTERVALS } from '../domain/leitner';
-import type { IntervalUnit, StudyMode } from '../types/models';
+import type { IntervalUnit, LeitnerBox, StudyMode } from '../types/models';
+
+const LEITNER_BOXES: readonly LeitnerBox[] = [1, 2, 3, 4, 5];
 
 type ImportFeedback =
   | { kind: 'success'; message: string }
@@ -118,7 +120,7 @@ export function SettingsPage() {
         </div>
 
         <div className="row" style={{ gap: 'var(--space-2)' }}>
-          {([1, 2, 3, 4, 5] as const).map((box) => (
+          {LEITNER_BOXES.map((box) => (
             <span key={box} className="badge badge-neutral">
               جعبه {box}: {LEITNER_INTERVALS[box]} {unitLabel}
             </span>
