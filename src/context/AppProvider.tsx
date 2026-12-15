@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   createClozeCardsFromTemplate,
@@ -42,13 +42,16 @@ interface AppProviderProps {
 interface InitialLoadState {
   data: AppData;
   warnings: string[];
+  storageError: string | null;
 }
 
 function getInitialLoadState(): InitialLoadState {
   const loaded = loadAppData();
+  const saveResult = saveAppData(loaded.data);
   return {
     data: loaded.data,
     warnings: loaded.warnings,
+    storageError: saveResult.ok ? null : saveResult.error,
   };
 }
 
@@ -58,54 +61,65 @@ export function AppProvider({ children }: AppProviderProps) {
   const [storageWarnings, setStorageWarnings] = useState<string[]>(
     initialState.warnings
   );
-  const [storageError, setStorageError] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(
+    initialState.storageError
+  );
 
   // پشته‌های Undo و Redo عمداً فقط در حافظه React نگه داشته می‌شوند
   // تا با Reload صفحه یا پایان جلسه به‌طور خودکار پاک شوند.
   const [undoStack, setUndoStack] = useState<StudyAnswerRecord[]>([]);
   const [redoStack, setRedoStack] = useState<StudyAnswerRecord[]>([]);
 
-  // ارجاع همگام به آخرین state برای بررسی اعتبارسنجی‌های هم‌زمان بدون نیاز به اثر جانبی در updater
-  const dataRef = useRef<AppData>(data);
-  dataRef.current = data;
+  // ارجاع همگام به آخرین state برای محافظت در برابر دو کلیک متوالی پیش از re-render
+  const dataRef = useRef<AppData>(initialState.data);
+  const undoRef = useRef<StudyAnswerRecord[]>([]);
+  const redoRef = useRef<StudyAnswerRecord[]>([]);
 
-  const undoRef = useRef<StudyAnswerRecord[]>(undoStack);
-  undoRef.current = undoStack;
-
-  const redoRef = useRef<StudyAnswerRecord[]>(redoStack);
-  redoRef.current = redoStack;
-
-  // ذخیره خودکار تمام اطلاعات در LocalStorage پس از هر تغییر
-  useEffect(() => {
-    const result = saveAppData(data);
-    if (!result.ok) {
-      setStorageError(result.error);
-    } else {
-      setStorageError(null);
-    }
-  }, [data]);
-
-  const addDeck = useCallback((rawName: string): ActionResult => {
-    const trimmed = rawName.trim();
-    if (trimmed.length === 0) {
-      return { ok: false, error: 'نام مجموعه نمی‌تواند خالی باشد.' };
-    }
-
-    const exists = dataRef.current.decks.some(
-      (deck) => deck.name.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (exists) {
-      return { ok: false, error: 'مجموعه‌ای با این نام از قبل وجود دارد.' };
-    }
-
-    const newDeck = createDeck(trimmed);
-    setData((prev) => ({
-      ...prev,
-      decks: [newDeck, ...prev.decks],
-    }));
-
-    return { ok: true };
+  const commitData = useCallback((nextData: AppData): void => {
+    dataRef.current = nextData;
+    setData(nextData);
+    const result = saveAppData(nextData);
+    setStorageError(result.ok ? null : result.error);
   }, []);
+
+  const commitStacks = useCallback(
+    (
+      nextUndo: StudyAnswerRecord[],
+      nextRedo: StudyAnswerRecord[]
+    ): void => {
+      undoRef.current = nextUndo;
+      redoRef.current = nextRedo;
+      setUndoStack(nextUndo);
+      setRedoStack(nextRedo);
+    },
+    []
+  );
+
+  const addDeck = useCallback(
+    (rawName: string): ActionResult => {
+      const trimmed = rawName.trim();
+      if (trimmed.length === 0) {
+        return { ok: false, error: 'نام مجموعه نمی‌تواند خالی باشد.' };
+      }
+
+      const current = dataRef.current;
+      const exists = current.decks.some(
+        (deck) => deck.name.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (exists) {
+        return { ok: false, error: 'مجموعه‌ای با این نام از قبل وجود دارد.' };
+      }
+
+      const newDeck = createDeck(trimmed);
+      commitData({
+        ...current,
+        decks: [newDeck, ...current.decks],
+      });
+
+      return { ok: true };
+    },
+    [commitData]
+  );
 
   const renameDeck = useCallback(
     (deckId: string, rawNewName: string): ActionResult => {
@@ -114,7 +128,8 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: 'نام مجموعه نمی‌تواند خالی باشد.' };
       }
 
-      const duplicate = dataRef.current.decks.some(
+      const current = dataRef.current;
+      const duplicate = current.decks.some(
         (deck) =>
           deck.id !== deckId &&
           deck.name.toLowerCase() === trimmed.toLowerCase()
@@ -123,35 +138,39 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: 'مجموعه دیگری با این نام وجود دارد.' };
       }
 
-      setData((prev) => ({
-        ...prev,
-        decks: prev.decks.map((deck) =>
+      commitData({
+        ...current,
+        decks: current.decks.map((deck) =>
           deck.id === deckId ? { ...deck, name: trimmed } : deck
         ),
-      }));
+      });
 
       return { ok: true };
     },
-    []
+    [commitData]
   );
 
-  const deleteDeck = useCallback((deckId: string): void => {
-    const current = dataRef.current;
-    const isSessionOfDeck = current.activeSession?.deckId === deckId;
+  const deleteDeck = useCallback(
+    (deckId: string): void => {
+      const current = dataRef.current;
+      const isSessionOfDeck = current.activeSession?.deckId === deckId;
 
-    setData((prev) => ({
-      ...prev,
-      decks: prev.decks.filter((deck) => deck.id !== deckId),
-      cards: prev.cards.filter((card) => card.deckId !== deckId),
-      activeSession:
-        prev.activeSession?.deckId === deckId ? null : prev.activeSession,
-    }));
+      commitData({
+        ...current,
+        decks: current.decks.filter((deck) => deck.id !== deckId),
+        cards: current.cards.filter((card) => card.deckId !== deckId),
+        activeSession:
+          current.activeSession?.deckId === deckId
+            ? null
+            : current.activeSession,
+      });
 
-    if (isSessionOfDeck) {
-      setUndoStack([]);
-      setRedoStack([]);
-    }
-  }, []);
+      if (isSessionOfDeck) {
+        commitStacks([], []);
+      }
+    },
+    [commitData, commitStacks]
+  );
 
   const addBasicCard = useCallback(
     (deckId: string, question: string, answer: string): ActionResult => {
@@ -159,15 +178,16 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: 'سوال و پاسخ کارت نمی‌توانند خالی باشند.' };
       }
 
+      const current = dataRef.current;
       const newCard = createBasicCard(deckId, question, answer);
-      setData((prev) => ({
-        ...prev,
-        cards: [newCard, ...prev.cards],
-      }));
+      commitData({
+        ...current,
+        cards: [newCard, ...current.cards],
+      });
 
       return { ok: true };
     },
-    []
+    [commitData]
   );
 
   const updateBasicCard = useCallback(
@@ -178,38 +198,42 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: 'سوال و پاسخ کارت نمی‌توانند خالی باشند.' };
       }
 
-      setData((prev) => ({
-        ...prev,
-        cards: prev.cards.map((card) =>
+      const current = dataRef.current;
+      commitData({
+        ...current,
+        cards: current.cards.map((card) =>
           card.id === cardId
             ? { ...card, question: trimmedQuestion, answer: trimmedAnswer }
             : card
         ),
-      }));
+      });
 
       return { ok: true };
     },
-    []
+    [commitData]
   );
 
-  const deleteCard = useCallback((cardId: string): void => {
-    const deletedSet = new Set([cardId]);
-    const reconciled = reconcileSessionAfterCardDeletion(
-      dataRef.current.activeSession,
-      deletedSet
-    );
+  const deleteCard = useCallback(
+    (cardId: string): void => {
+      const current = dataRef.current;
+      const deletedSet = new Set([cardId]);
+      const reconciled = reconcileSessionAfterCardDeletion(
+        current.activeSession,
+        deletedSet
+      );
 
-    setData((prev) => ({
-      ...prev,
-      cards: prev.cards.filter((card) => card.id !== cardId),
-      activeSession: reconciled.session,
-    }));
+      commitData({
+        ...current,
+        cards: current.cards.filter((card) => card.id !== cardId),
+        activeSession: reconciled.session,
+      });
 
-    if (reconciled.touched) {
-      setUndoStack([]);
-      setRedoStack([]);
-    }
-  }, []);
+      if (reconciled.touched) {
+        commitStacks([], []);
+      }
+    },
+    [commitData, commitStacks]
+  );
 
   const addClozeCards = useCallback(
     (deckId: string, template: string): ActionResult => {
@@ -218,14 +242,15 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: created.error };
       }
 
-      setData((prev) => ({
-        ...prev,
-        cards: [...created.cards, ...prev.cards],
-      }));
+      const current = dataRef.current;
+      commitData({
+        ...current,
+        cards: [...created.cards, ...current.cards],
+      });
 
       return { ok: true };
     },
-    []
+    [commitData]
   );
 
   const updateClozeGroup = useCallback(
@@ -252,50 +277,49 @@ export function AppProvider({ children }: AppProviderProps) {
         removedSet
       );
 
-      setData((prev) => {
-        const otherCards = prev.cards.filter(
-          (card) => card.cloze?.groupId !== groupId
-        );
-        return {
-          ...prev,
-          cards: [...updated.cards, ...otherCards],
-          activeSession: reconciled.session,
-        };
+      const otherCards = current.cards.filter(
+        (card) => card.cloze?.groupId !== groupId
+      );
+      commitData({
+        ...current,
+        cards: [...updated.cards, ...otherCards],
+        activeSession: reconciled.session,
       });
 
       if (reconciled.touched) {
-        setUndoStack([]);
-        setRedoStack([]);
+        commitStacks([], []);
       }
 
       return { ok: true };
     },
-    []
+    [commitData, commitStacks]
   );
 
-  const deleteClozeGroup = useCallback((groupId: string): void => {
-    const current = dataRef.current;
-    const removedSet = new Set(
-      current.cards
-        .filter((card) => card.cloze?.groupId === groupId)
-        .map((card) => card.id)
-    );
-    const reconciled = reconcileSessionAfterCardDeletion(
-      current.activeSession,
-      removedSet
-    );
+  const deleteClozeGroup = useCallback(
+    (groupId: string): void => {
+      const current = dataRef.current;
+      const removedSet = new Set(
+        current.cards
+          .filter((card) => card.cloze?.groupId === groupId)
+          .map((card) => card.id)
+      );
+      const reconciled = reconcileSessionAfterCardDeletion(
+        current.activeSession,
+        removedSet
+      );
 
-    setData((prev) => ({
-      ...prev,
-      cards: prev.cards.filter((card) => card.cloze?.groupId !== groupId),
-      activeSession: reconciled.session,
-    }));
+      commitData({
+        ...current,
+        cards: current.cards.filter((card) => card.cloze?.groupId !== groupId),
+        activeSession: reconciled.session,
+      });
 
-    if (reconciled.touched) {
-      setUndoStack([]);
-      setRedoStack([]);
-    }
-  }, []);
+      if (reconciled.touched) {
+        commitStacks([], []);
+      }
+    },
+    [commitData, commitStacks]
+  );
 
   const startSession = useCallback(
     (deckId: string, mode?: StudyMode): StartSessionActionResult => {
@@ -321,30 +345,28 @@ export function AppProvider({ children }: AppProviderProps) {
         };
       }
 
-      setUndoStack([]);
-      setRedoStack([]);
-      setData((prev) => ({
-        ...prev,
+      commitStacks([], []);
+      commitData({
+        ...current,
         activeSession: result.session,
-      }));
+      });
 
       return { ok: true };
     },
-    []
+    [commitData, commitStacks]
   );
 
   const revealAnswer = useCallback((): void => {
-    setData((prev) => {
-      if (!prev.activeSession) {
-        return prev;
-      }
-      const nextSession = revealSessionAnswer(prev.activeSession);
-      if (nextSession === prev.activeSession) {
-        return prev;
-      }
-      return { ...prev, activeSession: nextSession };
-    });
-  }, []);
+    const current = dataRef.current;
+    if (!current.activeSession) {
+      return;
+    }
+    const nextSession = revealSessionAnswer(current.activeSession);
+    if (nextSession === current.activeSession) {
+      return;
+    }
+    commitData({ ...current, activeSession: nextSession });
+  }, [commitData]);
 
   const answerCurrentCard = useCallback(
     (
@@ -370,62 +392,46 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: submitted.error };
       }
 
-      // به‌روزرسانی آنی dataRef برای محافظت در برابر دو کلیک متوالی پیش از re-render
-      const nextData: AppData = {
+      commitData({
         ...current,
         cards: submitted.cards,
         activeSession: submitted.session,
-      };
-      dataRef.current = nextData;
-      setData(nextData);
+      });
 
       // مدیریت تاریخچه Undo/Redo:
       // فقط در جلسه عادی، و در صورت پایان جلسه تاریخچه پاک می‌شود.
       // ثبت پاسخ جدید همیشه Redo قبلی را از بین می‌برد.
       if (submitted.session.mode === 'normal' && !submitted.sessionEnded) {
-        const nextUndo = [...undoRef.current, submitted.record];
-        undoRef.current = nextUndo;
-        redoRef.current = [];
-        setUndoStack(nextUndo);
-        setRedoStack([]);
+        commitStacks([...undoRef.current, submitted.record], []);
       } else {
-        undoRef.current = [];
-        redoRef.current = [];
-        setUndoStack([]);
-        setRedoStack([]);
+        commitStacks([], []);
       }
 
       return { ok: true };
     },
-    []
+    [commitData, commitStacks]
   );
 
   const finishSessionEarly = useCallback((): void => {
-    setData((prev) => {
-      if (!prev.activeSession) {
-        return prev;
-      }
-      return {
-        ...prev,
-        activeSession: finishSessionEarlyDomain(prev.activeSession),
-      };
+    const current = dataRef.current;
+    if (!current.activeSession) {
+      return;
+    }
+    commitData({
+      ...current,
+      activeSession: finishSessionEarlyDomain(current.activeSession),
     });
-    undoRef.current = [];
-    redoRef.current = [];
-    setUndoStack([]);
-    setRedoStack([]);
-  }, []);
+    commitStacks([], []);
+  }, [commitData, commitStacks]);
 
   const clearSession = useCallback((): void => {
-    setData((prev) => ({
-      ...prev,
+    const current = dataRef.current;
+    commitData({
+      ...current,
       activeSession: null,
-    }));
-    undoRef.current = [];
-    redoRef.current = [];
-    setUndoStack([]);
-    setRedoStack([]);
-  }, []);
+    });
+    commitStacks([], []);
+  }, [commitData, commitStacks]);
 
   const undoLastAnswer = useCallback((): void => {
     const current = dataRef.current;
@@ -444,19 +450,13 @@ export function AppProvider({ children }: AppProviderProps) {
       return;
     }
 
-    const nextData: AppData = {
+    commitData({
       ...current,
       cards: res.cards,
       activeSession: res.session,
-    };
-    dataRef.current = nextData;
-    undoRef.current = res.undoStack;
-    redoRef.current = res.redoStack;
-
-    setData(nextData);
-    setUndoStack(res.undoStack);
-    setRedoStack(res.redoStack);
-  }, []);
+    });
+    commitStacks(res.undoStack, res.redoStack);
+  }, [commitData, commitStacks]);
 
   const redoLastAnswer = useCallback((): void => {
     const current = dataRef.current;
@@ -475,29 +475,27 @@ export function AppProvider({ children }: AppProviderProps) {
       return;
     }
 
-    const nextData: AppData = {
+    commitData({
       ...current,
       cards: res.cards,
       activeSession: res.session,
-    };
-    dataRef.current = nextData;
-    undoRef.current = res.undoStack;
-    redoRef.current = res.redoStack;
+    });
+    commitStacks(res.undoStack, res.redoStack);
+  }, [commitData, commitStacks]);
 
-    setData(nextData);
-    setUndoStack(res.undoStack);
-    setRedoStack(res.redoStack);
-  }, []);
-
-  const updateSettings = useCallback((partial: Partial<AppSettings>): void => {
-    setData((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        ...partial,
-      },
-    }));
-  }, []);
+  const updateSettings = useCallback(
+    (partial: Partial<AppSettings>): void => {
+      const current = dataRef.current;
+      commitData({
+        ...current,
+        settings: {
+          ...current.settings,
+          ...partial,
+        },
+      });
+    },
+    [commitData]
+  );
 
   const importJsonText = useCallback(
     (rawText: string): ImportJsonActionResult => {
@@ -506,14 +504,14 @@ export function AppProvider({ children }: AppProviderProps) {
         return { ok: false, error: validated.error };
       }
 
-      setUndoStack([]);
-      setRedoStack([]);
-      setData((prev) => ({
-        ...prev,
+      const current = dataRef.current;
+      commitStacks([], []);
+      commitData({
+        ...current,
         decks: validated.decks,
         cards: validated.cards,
         activeSession: null,
-      }));
+      });
 
       return {
         ok: true,
@@ -521,7 +519,7 @@ export function AppProvider({ children }: AppProviderProps) {
         cardsCount: validated.cards.length,
       };
     },
-    []
+    [commitData, commitStacks]
   );
 
   const exportJson = useCallback((): void => {
