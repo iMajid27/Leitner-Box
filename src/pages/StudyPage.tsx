@@ -206,6 +206,7 @@ export function StudyPage() {
       <StudyResultView
         session={activeSession}
         deckName={currentDeck ? currentDeck.name : 'مجموعه'}
+        onChooseAnotherDeck={clearSession}
         onBackToDecks={() => {
           clearSession();
           navigate('/');

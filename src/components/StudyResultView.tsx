@@ -7,6 +7,7 @@ interface StudyResultViewProps {
   deckName: string;
   onBackToDecks: () => void;
   onOpenDeck: () => void;
+  onChooseAnotherDeck?: () => void;
 }
 
 export function StudyResultView({
@@ -14,6 +15,7 @@ export function StudyResultView({
   deckName,
   onBackToDecks,
   onOpenDeck,
+  onChooseAnotherDeck,
 }: StudyResultViewProps) {
   const summary = calculateStudySummary(
     session.records,
@@ -110,6 +112,15 @@ export function StudyResultView({
         )}
 
         <div className="row" style={{ justifyContent: 'flex-end' }}>
+          {onChooseAnotherDeck && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onChooseAnotherDeck}
+            >
+              انتخاب مجموعه دیگر
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"

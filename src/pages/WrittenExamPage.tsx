@@ -6,7 +6,7 @@ import {
   calculateWrittenExamSummary,
   evaluateWrittenExamCard,
 } from '../domain/exam';
-import type { WrittenExamItem } from '../types/models';
+import type { Deck, Flashcard, WrittenExamItem } from '../types/models';
 
 type ExamStepPhase = 'input' | 'feedback' | 'summary';
 
@@ -19,9 +19,32 @@ export function WrittenExamPage() {
     [decks, deckId]
   );
 
+  if (!deck) {
+    return (
+      <div className="empty-state">
+        <h1 className="empty-state-title">مجموعه مورد نظر پیدا نشد</h1>
+        <p className="empty-state-text">
+          مجموعه‌ای با این شناسه وجود ندارد یا حذف شده است.
+        </p>
+        <Link to="/" className="btn btn-primary">
+          بازگشت به مجموعه‌ها
+        </Link>
+      </div>
+    );
+  }
+
+  return <WrittenExamRunner key={deck.id} deck={deck} cards={cards} />;
+}
+
+interface WrittenExamRunnerProps {
+  deck: Deck;
+  cards: readonly Flashcard[];
+}
+
+function WrittenExamRunner({ deck, cards }: WrittenExamRunnerProps) {
   // اسنپ‌شات ثابت از کارت‌های مجموعه هنگام ورود به آزمون (هیچ تغییری روی کارت‌ها نمی‌دهد)
   const [examCardIds, setExamCardIds] = useState<string[]>(() =>
-    cards.filter((card) => card.deckId === deckId).map((card) => card.id)
+    cards.filter((card) => card.deckId === deck.id).map((card) => card.id)
   );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [phase, setPhase] = useState<ExamStepPhase>('input');
@@ -37,27 +60,13 @@ export function WrittenExamPage() {
 
   const handleRestart = () => {
     setExamCardIds(
-      cards.filter((card) => card.deckId === deckId).map((card) => card.id)
+      cards.filter((card) => card.deckId === deck.id).map((card) => card.id)
     );
     setCurrentIndex(0);
     setPhase('input');
     setTypedAnswer('');
     setItems([]);
   };
-
-  if (!deck) {
-    return (
-      <div className="empty-state">
-        <h1 className="empty-state-title">مجموعه مورد نظر پیدا نشد</h1>
-        <p className="empty-state-text">
-          مجموعه‌ای با این شناسه وجود ندارد یا حذف شده است.
-        </p>
-        <Link to="/" className="btn btn-primary">
-          بازگشت به مجموعه‌ها
-        </Link>
-      </div>
-    );
-  }
 
   if (examCards.length === 0) {
     return (
