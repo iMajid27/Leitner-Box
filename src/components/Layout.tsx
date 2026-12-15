@@ -22,7 +22,10 @@ export function Layout() {
         <div className="app-header-inner">
           <div className="row">
             <NavLink to="/" className="app-brand">
-              جعبه لایتنر
+              <span className="app-brand-mark" aria-hidden="true">
+                L
+              </span>
+              <span>جعبه لایتنر</span>
             </NavLink>
             {settings.intervalUnit === 'minute' && (
               <span className="badge badge-warning">حالت آزمایشی (دقیقه)</span>

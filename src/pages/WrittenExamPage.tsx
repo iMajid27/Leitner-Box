@@ -146,8 +146,7 @@ function WrittenExamRunner({ deck, cards }: WrittenExamRunnerProps) {
               {summary.mistakes.map((mistake, index) => (
                 <article
                   key={`${mistake.cardId}-${index}`}
-                  className="panel stack-sm"
-                  style={{ borderColor: '#fecaca' }}
+                  className="panel panel-danger stack-sm"
                 >
                   <div>
                     <span className="field-hint">سوال:</span>
